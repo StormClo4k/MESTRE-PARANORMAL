@@ -1,0 +1,108 @@
+⚙️ FUNCIONALIDADES DO BOT
+1. Comando /ficha
+Inicia um fluxo interativo via DM para o usuário preencher a ficha de personagem passo a passo:
+
+Nome do personagem
+Origem (Acadêmico, Artista, Criminoso, Cultista, Executivo, Investigations, Militar, Ocultista, Operário, Religioso, Servidor Público, Universitário)
+Classe (Combatente, Especialista, Ocultista)
+NEX atual (começa em 5%)
+Distribuição de pontos nos atributos (Agilidade, Força, Intelecto, Presença, Vigor)
+Perícias treinadas (baseadas na classe e origem)
+Calcular automaticamente PV, PE e Sanidade com base nos atributos
+
+Ao final, exibe um embed bonito com a ficha completa e pergunta se deseja salvar. Se o usuário já tiver uma ficha, perguntar se deseja sobrescrevê-la.
+2. Comando /verficha
+Exibe a ficha do personagem atual do usuário em um embed formatado, com todos os atributos, perícias, PV, PE e Sanidade.
+3. Comando /aventura
+Apresenta um menu com 3 botões (usando discord.ui.View):
+
+🗺️ Nova Aventura — Cria uma nova aventura, gera um título temático e inicia a narração do Mestre. Se houver uma aventura ativa, perguntar se deseja abandoná-la.
+▶️ Continuar Aventura — Retoma a última aventura pausada, recarregando o histórico de mensagens para o contexto do Mestre.
+🔚 Encerrar e Voltar ao Início — Marca a aventura atual como concluida, exibe um resumo épico do que aconteceu e volta ao menu principal.
+
+4. Sistema de Narração (IA via API)
+Durante a aventura, cada mensagem do jogador é enviada para a API da Anthropic (claude-sonnet-4-6) com o seguinte contexto no system prompt:
+Você é o Mestre de uma sessão de RPG de Ordem Paranormal (sistema v1.3).
+Narre em português brasileiro, com clima de terror investigativo.
+Use as regras oficiais do sistema: peça testes de atributos/perícias quando necessário 
+(ex: "Faça um teste de Percepção — role 1d20 e some seu bônus"), 
+gerencie o consumo de PE e PV do personagem, aplique condições (Abalado, Sangrando, etc).
+Mantenha a narrativa imersiva, assustadora e coerente com o universo de Ordem Paranormal.
+Nunca quebre o personagem. Nunca revele que é uma IA.
+
+Ficha do personagem do jogador:
+{ficha_do_personagem_em_json}
+
+Histórico da aventura até agora:
+{historico_em_json}
+O bot deve:
+
+Enviar o histórico completo a cada mensagem para manter contexto
+Truncar o histórico se ultrapassar 15.000 tokens (manter as últimas N mensagens)
+Atualizar PV, PE e Sanidade no banco conforme o Mestre narrar perdas/ganhos
+Salvar cada mensagem no campo historico da tabela aventuras
+
+
+🎨 ESTILO E UX
+
+Todas as respostas do Mestre devem vir em embeds com cor vermelha escura (0x8B0000) e footer "Ordem Paranormal | Mestre Paranormal"
+Usar discord.ui.Button e discord.ui.Select para menus interativos
+Comandos de slash (/) registrados via app_commands
+O bot deve responder apenas em DM ou em canais com permissão configurada via /config canal #canal
+Adicionar comando /status que mostra PV, PE e Sanidade atuais do personagem de forma rápida
+
+
+📁 ESTRUTURA DE ARQUIVOS
+mestre-paranormal/
+├── bot.py                  # Entry point
+├── config.py               # Token, API keys, configurações
+├── database.py             # Conexão e funções SQLite
+├── cogs/
+│   ├── ficha.py            # Comando /ficha e /verficha
+│   ├── aventura.py         # Comando /aventura e sistema de jogo
+│   └── util.py             # /status, /config, /ajuda
+├── prompts/
+│   └── mestre.py           # System prompt do Mestre
+└── requirements.txt
+
+📦 DEPENDÊNCIAS (requirements.txt)
+discord.py>=2.3.0
+anthropic>=0.25.0
+python-dotenv>=1.0.0
+aiosqlite>=0.19.0
+
+✅ REQUISITOS FINAIS
+
+Todo o código deve ser assíncrono (async/await)
+Tratar erros de API com mensagens amigáveis ao jogador
+Incluir um arquivo .env.example com DISCORD_TOKEN e ANTHROPIC_API_KEY
+Incluir um README.md com instruções de instalação e execução
+O código deve ser comentado em português
+
+
+Esse prompt já está detalhado o suficiente para passar direto para o Claude Code ou qualquer LLM de geração de código. Quer que eu também gere o código completo aqui?Você disse: quero que só me de o prompt para que eu coloque no replit.quero que só me de o prompt para que eu coloque no replit. também solicite o uso de ia gratuita como o gemini para que a historia seja contada com base nas decisoes que são tomadas pelos personagens11:07Claude respondeu: Aqui está o prompt direto para colar no Replit:Aqui está o prompt direto para colar no Replit:
+
+Crie um bot para Discord chamado Mestre Paranormal que funciona como um Mestre de RPG do sistema Ordem Paranormal em Python, usando discord.py, banco de dados SQLite com aiosqlite e a API gratuita do Google Gemini (gemini-1.5-flash) para narração inteligente.
+BANCO DE DADOS — Crie um arquivo database.db com duas tabelas:
+
+personagens: discord_user_id (único), nome, origem, classe, nex, atributos (JSON), pericias (JSON), pv_max, pv_atual, pe_max, pe_atual, san_max, san_atual, habilidades (JSON), inventario (JSON)
+aventuras: discord_user_id, titulo, historico (JSON com todas as mensagens), status (ativa/pausada/concluida)
+
+FICHA DE PERSONAGEM — Comando /ficha que inicia um fluxo interativo via DM, coletando passo a passo: nome, origem (Acadêmico, Artista, Criminoso, Cultista, Executivo, Militar, Ocultista, Operário, Religioso, Servidor Público, Universitário), classe (Combatente, Especialista, Ocultista), e distribuição de pontos nos atributos (Agilidade, Força, Intelecto, Presença, Vigor). O bot calcula automaticamente PV, PE e Sanidade com base nos atributos e salva tudo no banco. Comando /verficha exibe a ficha em embed formatado.
+MENU DE AVENTURA — Comando /aventura exibe 3 botões usando discord.ui.View:
+
+🗺️ Nova Aventura: gera um título temático, cria registro no banco e inicia a narração
+▶️ Continuar Aventura: recarrega o histórico salvo e retoma de onde parou
+🔚 Encerrar: marca como concluída, exibe resumo e volta ao menu
+
+NARRAÇÃO COM GEMINI — A cada mensagem do jogador durante a aventura, envie para o Gemini (gemini-1.5-flash via google-generativeai) com este system prompt:
+
+Você é o Mestre de uma sessão de RPG de Ordem Paranormal. Narre em português brasileiro com clima de terror investigativo. Use as regras do sistema: peça testes de atributos e perícias quando necessário (ex: "Faça um teste de Percepção — role 1d20 e some seu bônus"), gerencie PE e PV do personagem, aplique condições como Abalado, Sangrando e Enlouquecendo. A história deve evoluir com base nas decisões do jogador — escolhas corajosas, furtivas ou investigativas levam a consequências narrativas diferentes. Mantenha suspense, coerência e imersão. Nunca quebre o personagem. Ficha: {ficha_json}. Histórico: {historico_json}
+
+Inclua o histórico completo de mensagens a cada chamada para manter contexto. Salve cada troca de mensagem no campo historico da aventura no banco.
+ESTILO — Todas as respostas do Mestre em embeds com cor 0x8B0000 e footer "Ordem Paranormal | Mestre Paranormal". Usar slash commands (app_commands). Comando /status mostra PV, PE e Sanidade rapidamente.
+ESTRUTURA DE ARQUIVOS:
+main.py / cogs/ficha.py / cogs/aventura.py / cogs/util.py / database.py / prompts/mestre.py
+DEPENDÊNCIAS:
+discord.py>=2.3.0 / google-generativeai>=0.5.0 / aiosqlite>=0.19.0 / python-dotenv>=1.0.0
+Use variáveis de ambiente DISCORD_TOKEN e GEMINI_API_KEY. Todo o código deve ser assíncrono, comentado em português e com tratamento de erros amigável ao jogador.

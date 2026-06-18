@@ -10,15 +10,16 @@ from config import COR_EMBED, FOOTER_TEXT
 
 # ─── SEQUÊNCIA DE NEX ─────────────────────────────────────────────────────────
 # Em Ordem Paranormal o NEX cresce em passos de 5% até 95%, depois vai a 99%
-SEQUENCIA_NEX = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 99]
+SEQUENCIA_NEX = [5, 10, 15, 20, 25, 30, 35, 40,
+                 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 99]
 
 # ─── GANHOS DE STATUS POR NÍVEL (por classe) ──────────────────────────────────
 # Cada subida de NEX (5 pontos) concede:
 GANHOS_POR_CLASSE = {
     #              PV   PE   SAN
-    "Combatente": ( 4,   0,   1),
-    "Especialista":(3,   1,   1),
-    "Ocultista":  ( 2,   2,   1),
+    "Combatente": (4,   0,   1),
+    "Especialista": (3,   1,   1),
+    "Ocultista":  (2,   2,   1),
 }
 
 # ─── HABILIDADES ESPECIAIS POR MARCO (NEX → classe → habilidade) ──────────────
@@ -29,7 +30,7 @@ HABILIDADES_MARCO: dict[int, dict[str, tuple[str, str]]] = {
             "Golpe Brutal",
             "Uma vez por cena, um ataque corpo a corpo causa **+1d8** de dano extra."
         ),
-        "Especialista":(
+        "Especialista": (
             "Análise Tática",
             "Recebe **+3** em todos os testes de Investigação e Percepção."
         ),
@@ -43,7 +44,7 @@ HABILIDADES_MARCO: dict[int, dict[str, tuple[str, str]]] = {
             "Pele de Ferro",
             "Reduz **3 pontos** de qualquer dano recebido por turno."
         ),
-        "Especialista":(
+        "Especialista": (
             "Versatilidade",
             "Pode usar qualquer perícia não treinada sem a penalidade de –5."
         ),
@@ -57,7 +58,7 @@ HABILIDADES_MARCO: dict[int, dict[str, tuple[str, str]]] = {
             "Fúria de Combate",
             "Pode realizar **dois ataques no mesmo turno** com –2 no acerto de cada um."
         ),
-        "Especialista":(
+        "Especialista": (
             "Oportunidade",
             "Sempre que um inimigo errar um ataque, pode fazer um **contra-ataque imediato** grátis."
         ),
@@ -71,7 +72,7 @@ HABILIDADES_MARCO: dict[int, dict[str, tuple[str, str]]] = {
             "Presença Intimidante",
             "Enquanto estiver em combate, inimigos sofrem **–2 em ataques** contra seus aliados."
         ),
-        "Especialista":(
+        "Especialista": (
             "Especialização Extrema",
             "Escolha 1 perícia treinada: o bônus dela **dobra** em todos os testes."
         ),
@@ -85,7 +86,7 @@ HABILIDADES_MARCO: dict[int, dict[str, tuple[str, str]]] = {
             "Veterano do Ordo",
             "PV máximo aumenta **+10** adicionalmente e o personagem é imune a efeitos de medo."
         ),
-        "Especialista":(
+        "Especialista": (
             "Fantasma",
             "Gasta **2 PE** para ser ignorado por inimigos por 1 turno completo."
         ),
@@ -99,7 +100,7 @@ HABILIDADES_MARCO: dict[int, dict[str, tuple[str, str]]] = {
             "Campeão do Ordo Realitas",
             "Acerta crítico com **18–20** (natural); dano crítico **triplica** os dados."
         ),
-        "Especialista":(
+        "Especialista": (
             "Lenda Viva",
             "Nunca rola menos que **5** em qualquer teste; relança automaticamente resultados de 1 e 2."
         ),
@@ -111,14 +112,23 @@ HABILIDADES_MARCO: dict[int, dict[str, tuple[str, str]]] = {
 }
 
 # ─── TÍTULOS POR FAIXA DE NEX ────────────────────────────────────────────────
+
+
 def _titulo_nex(nex: int) -> str:
-    if nex < 15:  return "Recruta"
-    if nex < 25:  return "Iniciado"
-    if nex < 35:  return "Agente"
-    if nex < 50:  return "Veterano"
-    if nex < 65:  return "Especialista do Ordo"
-    if nex < 80:  return "Agente Sênior"
-    if nex < 99:  return "Mestre de Campo"
+    if nex < 15:
+        return "Recruta"
+    if nex < 25:
+        return "Iniciado"
+    if nex < 35:
+        return "Agente"
+    if nex < 50:
+        return "Veterano"
+    if nex < 65:
+        return "Especialista do Ordo"
+    if nex < 80:
+        return "Agente Sênior"
+    if nex < 99:
+        return "Mestre de Campo"
     return "Lenda do Ordo Realitas"
 
 
@@ -165,7 +175,7 @@ class ProgressaoCog(commands.Cog):
             return
 
         nex_atual = ficha["nex"]
-        nex_novo  = _proximo_nex(nex_atual)
+        nex_novo = _proximo_nex(nex_atual)
 
         if nex_novo is None:
             await interaction.response.send_message(
@@ -191,7 +201,7 @@ class ProgressaoCog(commands.Cog):
 
         titulo_antes = _titulo_nex(nex_atual)
         titulo_depois = _titulo_nex(nex_novo)
-        mudou_titulo  = titulo_antes != titulo_depois
+        mudou_titulo = titulo_antes != titulo_depois
 
         # ── Embed de Preview ─────────────────────────────────────────────────
         embed_preview = discord.Embed(
@@ -432,7 +442,8 @@ class _ConfirmacaoNex(discord.ui.View):
         )
 
         if self.hab_nova:
-            marco_info = HABILIDADES_MARCO.get(nex_novo, {}).get(ficha["classe"])
+            marco_info = HABILIDADES_MARCO.get(
+                nex_novo, {}).get(ficha["classe"])
             desc_hab = marco_info[1] if marco_info else ""
             embed_ok.add_field(
                 name=f"✨ Habilidade Desbloqueada!",

@@ -17,6 +17,7 @@ async def inicializar_banco():
                 nome TEXT NOT NULL,
                 origem TEXT NOT NULL,
                 classe TEXT NOT NULL,
+                trilha TEXT DEFAULT '',
                 nex INTEGER DEFAULT 5,
                 atributos TEXT NOT NULL,
                 pericias TEXT NOT NULL,
@@ -30,6 +31,12 @@ async def inicializar_banco():
                 inventario TEXT DEFAULT '[]'
             )
         """)
+
+        # Migração: adiciona coluna trilha se não existir (compatibilidade com banco antigo)
+        try:
+            await db.execute("ALTER TABLE personagens ADD COLUMN trilha TEXT DEFAULT ''")
+        except Exception:
+            pass  # Coluna já existe
 
         await db.execute("""
             CREATE TABLE IF NOT EXISTS aventuras (
@@ -48,7 +55,6 @@ async def inicializar_banco():
             )
         """)
 
-        # Tabela de membros de aventura (suporte a grupo)
         await db.execute("""
             CREATE TABLE IF NOT EXISTS aventura_membros (
                 aventura_id INTEGER NOT NULL,
@@ -58,7 +64,6 @@ async def inicializar_banco():
             )
         """)
 
-        # Tabela de inimigos rastreados por combate
         await db.execute("""
             CREATE TABLE IF NOT EXISTS inimigos (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -81,12 +86,13 @@ async def salvar_personagem(user_id: str, dados: dict):
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("""
             INSERT INTO personagens
-                (discord_user_id, nome, origem, classe, nex, atributos, pericias,
+                (discord_user_id, nome, origem, classe, trilha, nex, atributos, pericias,
                  pv_max, pv_atual, pe_max, pe_atual, san_max, san_atual, habilidades, inventario)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(discord_user_id) DO UPDATE SET
                 nome=excluded.nome, origem=excluded.origem, classe=excluded.classe,
-                nex=excluded.nex, atributos=excluded.atributos, pericias=excluded.pericias,
+                trilha=excluded.trilha, nex=excluded.nex,
+                atributos=excluded.atributos, pericias=excluded.pericias,
                 pv_max=excluded.pv_max, pv_atual=excluded.pv_atual,
                 pe_max=excluded.pe_max, pe_atual=excluded.pe_atual,
                 san_max=excluded.san_max, san_atual=excluded.san_atual,
@@ -96,6 +102,7 @@ async def salvar_personagem(user_id: str, dados: dict):
             dados["nome"],
             dados["origem"],
             dados["classe"],
+            dados.get("trilha", ""),
             dados.get("nex", 5),
             json.dumps(dados["atributos"], ensure_ascii=False),
             json.dumps(dados["pericias"], ensure_ascii=False),
@@ -126,57 +133,104 @@ async def obter_personagem(user_id: str) -> Optional[dict]:
             dados["pericias"] = json.loads(dados["pericias"])
             dados["habilidades"] = json.loads(dados["habilidades"])
             dados["inventario"] = json.loads(dados["inventario"])
+            dados["trilha"] = dados.get("trilha", "") or ""
             return dados
 
 
-async def subir_nex_personagem(user_id: str, ganhos: dict) -> bool:
+async def subir_nex_base(user_id: str, nex_novo: int, pv_ganho: int, pe_ganho: int, san_ganho: int) -> bool:
     """
-    Aplica a progressão de NEX ao personagem.
-    ganhos = {nex_novo, pv_ganho, pe_ganho, san_ganho, habilidade_nova (str|None)}
-    Retorna True se a operação foi bem-sucedida.
+    Aplica apenas os ganhos automáticos de NEX (PV, PE, SAN).
+    Escolhas (poderes, trilha, atributos) são tratadas separadamente.
     """
     async with aiosqlite.connect(DB_PATH) as db:
         async with db.execute(
-            """SELECT nex, pv_max, pv_atual, pe_max, pe_atual, san_max, san_atual, habilidades
-               FROM personagens WHERE discord_user_id = ?""",
+            "SELECT pv_max, pv_atual, pe_max, pe_atual, san_max, san_atual FROM personagens WHERE discord_user_id = ?",
             (user_id,)
         ) as cursor:
             row = await cursor.fetchone()
             if not row:
                 return False
+            pv_max, pv_atual, pe_max, pe_atual, san_max, san_atual = row
 
-        nex_atual, pv_max, pv_atual, pe_max, pe_atual, san_max, san_atual, hab_json = row
-        habilidades = json.loads(hab_json)
+        novo_pv_max = pv_max + pv_ganho
+        novo_pe_max = pe_max + pe_ganho
+        novo_san_max = san_max + san_ganho
 
-        novo_pv_max  = pv_max  + ganhos["pv_ganho"]
-        novo_pe_max  = pe_max  + ganhos["pe_ganho"]
-        novo_san_max = san_max + ganhos["san_ganho"]
-
-        # Escala pv/pe/san atuais proporcionalmente (não cura totalmente)
-        novo_pv_atual  = pv_atual  + ganhos["pv_ganho"]
-        novo_pe_atual  = pe_atual  + ganhos["pe_ganho"]
-        novo_san_atual = san_atual + ganhos["san_ganho"]
-
-        if ganhos.get("habilidade_nova"):
-            if ganhos["habilidade_nova"] not in habilidades:
-                habilidades.append(ganhos["habilidade_nova"])
+        # Escala os valores atuais proporcionalmente
+        novo_pv_atual = min(novo_pv_max,  pv_atual + pv_ganho)
+        novo_pe_atual = min(novo_pe_max,  pe_atual + pe_ganho)
+        novo_san_atual = min(novo_san_max, san_atual + san_ganho)
 
         await db.execute(
             """UPDATE personagens SET
                 nex = ?,
                 pv_max = ?, pv_atual = ?,
                 pe_max = ?, pe_atual = ?,
-                san_max = ?, san_atual = ?,
-                habilidades = ?
+                san_max = ?, san_atual = ?
                WHERE discord_user_id = ?""",
-            (
-                ganhos["nex_novo"],
-                novo_pv_max, min(novo_pv_max, novo_pv_atual),
-                novo_pe_max, min(novo_pe_max, novo_pe_atual),
-                novo_san_max, min(novo_san_max, novo_san_atual),
-                json.dumps(habilidades, ensure_ascii=False),
-                user_id,
+            (nex_novo, novo_pv_max, novo_pv_atual, novo_pe_max, novo_pe_atual,
+             novo_san_max, novo_san_atual, user_id)
+        )
+        await db.commit()
+        return True
+
+
+async def subir_nex_personagem(user_id: str, ganhos: dict) -> bool:
+    """
+    Compatibilidade com código antigo — usa subir_nex_base internamente.
+    ganhos = {nex_novo, pv_ganho, pe_ganho, san_ganho, habilidade_nova}
+    """
+    ok = await subir_nex_base(
+        user_id,
+        ganhos["nex_novo"],
+        ganhos["pv_ganho"],
+        ganhos["pe_ganho"],
+        ganhos["san_ganho"],
+    )
+    if ok and ganhos.get("habilidade_nova"):
+        await adicionar_habilidade(user_id, ganhos["habilidade_nova"])
+    return ok
+
+
+async def definir_trilha(user_id: str, trilha: str) -> bool:
+    """Define a trilha do personagem"""
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            "UPDATE personagens SET trilha = ? WHERE discord_user_id = ?",
+            (trilha, user_id)
+        )
+        await db.commit()
+        return True
+
+
+async def adicionar_habilidade(user_id: str, habilidade: str) -> bool:
+    """Adiciona uma habilidade à lista do personagem (evita duplicatas não repetíveis)"""
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute(
+            "SELECT habilidades FROM personagens WHERE discord_user_id = ?", (
+                user_id,)
+        ) as cursor:
+            row = await cursor.fetchone()
+            if not row:
+                return False
+            habilidades = json.loads(row[0])
+
+        if habilidade not in habilidades:
+            habilidades.append(habilidade)
+            await db.execute(
+                "UPDATE personagens SET habilidades = ? WHERE discord_user_id = ?",
+                (json.dumps(habilidades, ensure_ascii=False), user_id)
             )
+            await db.commit()
+        return True
+
+
+async def atualizar_atributos(user_id: str, atributos: dict) -> bool:
+    """Atualiza os atributos do personagem"""
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            "UPDATE personagens SET atributos = ? WHERE discord_user_id = ?",
+            (json.dumps(atributos, ensure_ascii=False), user_id)
         )
         await db.commit()
         return True
@@ -186,7 +240,8 @@ async def adicionar_item_inventario(user_id: str, item: str) -> list:
     """Adiciona um item ao inventário do personagem. Retorna o inventário atualizado."""
     async with aiosqlite.connect(DB_PATH) as db:
         async with db.execute(
-            "SELECT inventario FROM personagens WHERE discord_user_id = ?", (user_id,)
+            "SELECT inventario FROM personagens WHERE discord_user_id = ?", (
+                user_id,)
         ) as cursor:
             row = await cursor.fetchone()
             if not row:
@@ -209,16 +264,17 @@ async def remover_item_inventario(user_id: str, item: str) -> tuple[bool, list]:
     """
     async with aiosqlite.connect(DB_PATH) as db:
         async with db.execute(
-            "SELECT inventario FROM personagens WHERE discord_user_id = ?", (user_id,)
+            "SELECT inventario FROM personagens WHERE discord_user_id = ?", (
+                user_id,)
         ) as cursor:
             row = await cursor.fetchone()
             if not row:
                 return False, []
             inventario = json.loads(row[0])
 
-        # Busca case-insensitive
         idx = next(
-            (i for i, it in enumerate(inventario) if it.lower() == item.lower()), None
+            (i for i, it in enumerate(inventario)
+             if it.lower() == item.lower()), None
         )
         if idx is None:
             return False, inventario
@@ -330,7 +386,7 @@ async def reativar_aventura(aventura_id: int):
 # ─── MEMBROS DE AVENTURA ─────────────────────────────────────────────────────
 
 async def adicionar_membro_aventura(aventura_id: int, user_id: str) -> bool:
-    """Adiciona um jogador como membro de uma aventura. Retorna False se já for membro."""
+    """Adiciona um jogador como membro de uma aventura."""
     async with aiosqlite.connect(DB_PATH) as db:
         try:
             await db.execute(
@@ -344,7 +400,7 @@ async def adicionar_membro_aventura(aventura_id: int, user_id: str) -> bool:
 
 
 async def remover_membro_aventura(aventura_id: int, user_id: str):
-    """Remove um membro de uma aventura (sem encerrar a aventura)"""
+    """Remove um membro de uma aventura"""
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute(
             "DELETE FROM aventura_membros WHERE aventura_id = ? AND discord_user_id = ?",
@@ -354,7 +410,7 @@ async def remover_membro_aventura(aventura_id: int, user_id: str):
 
 
 async def remover_todos_membros_aventura(aventura_id: int):
-    """Remove todos os membros de uma aventura (ao encerrar)"""
+    """Remove todos os membros de uma aventura"""
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute(
             "DELETE FROM aventura_membros WHERE aventura_id = ?",
@@ -364,7 +420,7 @@ async def remover_todos_membros_aventura(aventura_id: int):
 
 
 async def obter_membros_aventura(aventura_id: int) -> list[dict]:
-    """Retorna todos os membros (líder + convidados) de uma aventura"""
+    """Retorna todos os membros de uma aventura"""
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
         async with db.execute(
@@ -376,10 +432,7 @@ async def obter_membros_aventura(aventura_id: int) -> list[dict]:
 
 
 async def obter_aventura_como_membro(user_id: str) -> Optional[dict]:
-    """
-    Retorna a aventura ativa em que o usuário está como membro convidado
-    (não como líder). Complementa obter_aventura_ativa para busca cruzada.
-    """
+    """Retorna a aventura ativa em que o usuário está como membro convidado"""
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
         async with db.execute("""
@@ -423,7 +476,7 @@ async def registrar_inimigo(aventura_id: int, nome: str, pv: int, descricao: str
 
 
 async def listar_inimigos_ativos(aventura_id: int) -> list[dict]:
-    """Lista todos os inimigos vivos (não derrotados) da aventura atual"""
+    """Lista todos os inimigos vivos da aventura atual"""
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
         async with db.execute("""
@@ -436,12 +489,13 @@ async def listar_inimigos_ativos(aventura_id: int) -> list[dict]:
 
 
 async def listar_todos_inimigos(aventura_id: int) -> list[dict]:
-    """Lista todos os inimigos (vivos e derrotados) da aventura"""
+    """Lista todos os inimigos da aventura"""
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
-        async with db.execute("""
-            SELECT * FROM inimigos WHERE aventura_id = ? ORDER BY id ASC
-        """, (aventura_id,)) as cursor:
+        async with db.execute(
+            "SELECT * FROM inimigos WHERE aventura_id = ? ORDER BY id ASC",
+            (aventura_id,)
+        ) as cursor:
             rows = await cursor.fetchall()
             return [dict(r) for r in rows]
 
@@ -458,10 +512,7 @@ async def obter_inimigo(inimigo_id: int) -> Optional[dict]:
 
 
 async def aplicar_dano_inimigo(inimigo_id: int, dano: int) -> dict:
-    """
-    Aplica dano a um inimigo. Retorna o estado atualizado do inimigo.
-    Se PV chegar a 0, marca como derrotado.
-    """
+    """Aplica dano a um inimigo. Se PV chegar a 0, marca como derrotado."""
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
         async with db.execute(
@@ -475,18 +526,18 @@ async def aplicar_dano_inimigo(inimigo_id: int, dano: int) -> dict:
         novo_pv = max(0, inimigo["pv_atual"] - dano)
         derrotado = 1 if novo_pv <= 0 else 0
 
-        await db.execute("""
-            UPDATE inimigos SET pv_atual = ?, derrotado = ? WHERE id = ?
-        """, (novo_pv, derrotado, inimigo_id))
+        await db.execute(
+            "UPDATE inimigos SET pv_atual = ?, derrotado = ? WHERE id = ?",
+            (novo_pv, derrotado, inimigo_id)
+        )
         await db.commit()
-
         inimigo["pv_atual"] = novo_pv
         inimigo["derrotado"] = derrotado
         return inimigo
 
 
 async def curar_inimigo(inimigo_id: int, cura: int) -> dict:
-    """Cura um inimigo (para o Mestre usar). Retorna estado atualizado."""
+    """Cura um inimigo. Retorna estado atualizado."""
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
         async with db.execute(
@@ -508,7 +559,7 @@ async def curar_inimigo(inimigo_id: int, cura: int) -> dict:
 
 
 async def remover_inimigos_aventura(aventura_id: int):
-    """Remove todos os inimigos de uma aventura (ao encerrar)"""
+    """Remove todos os inimigos de uma aventura"""
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute(
             "DELETE FROM inimigos WHERE aventura_id = ?", (aventura_id,)
@@ -533,7 +584,8 @@ async def obter_canal_configurado(guild_id: str) -> Optional[str]:
     """Retorna o ID do canal configurado para o servidor, ou None"""
     async with aiosqlite.connect(DB_PATH) as db:
         async with db.execute(
-            "SELECT canal_id FROM configuracoes WHERE guild_id = ?", (guild_id,)
+            "SELECT canal_id FROM configuracoes WHERE guild_id = ?", (
+                guild_id,)
         ) as cursor:
             row = await cursor.fetchone()
             return row[0] if row else None

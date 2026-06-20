@@ -28,6 +28,7 @@ async def inicializar_banco():
                 san_max INTEGER NOT NULL,
                 san_atual INTEGER NOT NULL,
                 habilidades TEXT DEFAULT '[]',
+                poderes TEXT DEFAULT '[]',
                 inventario TEXT DEFAULT '[]'
             )
         """)
@@ -35,6 +36,12 @@ async def inicializar_banco():
         # Migração: adiciona coluna trilha se não existir (compatibilidade com banco antigo)
         try:
             await db.execute("ALTER TABLE personagens ADD COLUMN trilha TEXT DEFAULT ''")
+        except Exception:
+            pass  # Coluna já existe
+
+        # Migração: adiciona coluna poderes se não existir (para armazenar poderes de combatente)
+        try:
+            await db.execute("ALTER TABLE personagens ADD COLUMN poderes TEXT DEFAULT '[]'")
         except Exception:
             pass  # Coluna já existe
 
@@ -87,8 +94,8 @@ async def salvar_personagem(user_id: str, dados: dict):
         await db.execute("""
             INSERT INTO personagens
                 (discord_user_id, nome, origem, classe, trilha, nex, atributos, pericias,
-                 pv_max, pv_atual, pe_max, pe_atual, san_max, san_atual, habilidades, inventario)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 pv_max, pv_atual, pe_max, pe_atual, san_max, san_atual, habilidades, poderes, inventario)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(discord_user_id) DO UPDATE SET
                 nome=excluded.nome, origem=excluded.origem, classe=excluded.classe,
                 trilha=excluded.trilha, nex=excluded.nex,
@@ -96,7 +103,7 @@ async def salvar_personagem(user_id: str, dados: dict):
                 pv_max=excluded.pv_max, pv_atual=excluded.pv_atual,
                 pe_max=excluded.pe_max, pe_atual=excluded.pe_atual,
                 san_max=excluded.san_max, san_atual=excluded.san_atual,
-                habilidades=excluded.habilidades, inventario=excluded.inventario
+                habilidades=excluded.habilidades, poderes=excluded.poderes, inventario=excluded.inventario
         """, (
             user_id,
             dados["nome"],
@@ -113,6 +120,7 @@ async def salvar_personagem(user_id: str, dados: dict):
             dados["san_max"],
             dados["san_atual"],
             json.dumps(dados.get("habilidades", []), ensure_ascii=False),
+            json.dumps(dados.get("poderes", []), ensure_ascii=False),
             json.dumps(dados.get("inventario", []), ensure_ascii=False),
         ))
         await db.commit()
@@ -132,6 +140,7 @@ async def obter_personagem(user_id: str) -> Optional[dict]:
             dados["atributos"] = json.loads(dados["atributos"])
             dados["pericias"] = json.loads(dados["pericias"])
             dados["habilidades"] = json.loads(dados["habilidades"])
+            dados["poderes"] = json.loads(dados.get("poderes", "[]"))
             dados["inventario"] = json.loads(dados["inventario"])
             dados["trilha"] = dados.get("trilha", "") or ""
             return dados
@@ -498,6 +507,43 @@ async def listar_todos_inimigos(aventura_id: int) -> list[dict]:
         ) as cursor:
             rows = await cursor.fetchall()
             return [dict(r) for r in rows]
+
+
+# ─── PODERES DE COMBATENTE ───────────────────────────────────────────────────
+
+async def adicionar_poder(user_id: str, poder: str) -> bool:
+    """Adiciona um poder à lista do personagem (evita duplicatas)"""
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute(
+            "SELECT poderes FROM personagens WHERE discord_user_id = ?", (
+                user_id,)
+        ) as cursor:
+            row = await cursor.fetchone()
+            if not row:
+                return False
+            poderes = json.loads(row[0] or "[]")
+
+        if poder not in poderes:
+            poderes.append(poder)
+            await db.execute(
+                "UPDATE personagens SET poderes = ? WHERE discord_user_id = ?",
+                (json.dumps(poderes, ensure_ascii=False), user_id)
+            )
+            await db.commit()
+        return True
+
+
+async def obter_poderes(user_id: str) -> list[str]:
+    """Obtém a lista de poderes do personagem"""
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute(
+            "SELECT poderes FROM personagens WHERE discord_user_id = ?", (
+                user_id,)
+        ) as cursor:
+            row = await cursor.fetchone()
+            if not row:
+                return []
+            return json.loads(row[0] or "[]")
 
 
 async def obter_inimigo(inimigo_id: int) -> Optional[dict]:

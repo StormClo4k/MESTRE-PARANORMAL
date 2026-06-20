@@ -10,7 +10,7 @@ from typing import Optional
 import re
 import database
 from config import COR_EMBED, FOOTER_TEXT
-from classes import DADOS_CLASSES as CLASSES_DATA
+from classes import CLASSES as CLASSES_DATA
 
 
 def _barra(atual: int, maximo: int, tamanho: int = 10) -> str:
